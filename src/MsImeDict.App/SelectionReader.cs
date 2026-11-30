@@ -7,8 +7,11 @@ namespace MsImeDict.App;
 /// <summary>
 /// 取词。两条互不干扰的路径，**都不写剪贴板、不发按键**：
 ///
-///   1 UI Automation 读当前选区 —— 给浮条用（用户只是选中，没有复制）
-///   2 只读系统剪贴板里的文字   —— 给热键用（用户先 Ctrl+C 复制）
+///   1 只读系统剪贴板里的文字   —— 给热键用（用户先 Ctrl+C 复制）
+///   2 UI Automation 读当前选区 —— 给浮条用（用户只是选中，没有复制）
+///
+/// 顺序按入口决定：热键必须剪贴板优先。走一次 UIA 选区扫描要几秒
+/// （浏览器这类大窗口实测 3.5 秒），放在热键前面会把取词预算耗光。
 ///
 /// 绝不做的事：SetText / SetDataObject / SendInput / WM_GETOBJECT / 改系统设置。
 /// 因此不会破坏剪贴板内容，也不会干预其他程序。
@@ -18,67 +21,40 @@ public static class SelectionReader
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
-    /// <summary>上一次取词的来源：uia / clipboard / none。</summary>
-    public static string LastSource { get; private set; } = "none";
+    /// <summary>一次取词的完整结果：文本、来源（clipboard / uia / none）、剪贴板失败原因。</summary>
+    public readonly record struct Capture(string? Text, string Source, string ClipboardReason)
+    {
+        public bool HasText => !string.IsNullOrWhiteSpace(Text);
+    }
 
     /// <summary>
-    /// 读内容。
+    /// 取词。
     /// preferClipboard = true（热键）：先读剪贴板，没字再看选区。
-    /// preferClipboard = false（浮条）：先看选区，没有再看剪贴板。
+    /// preferClipboard = false（划词浮条）：先看选区，没有再看剪贴板。
     /// </summary>
-    public static string? Read(bool preferClipboard = false)
+    public static Capture Read(bool preferClipboard = false)
         => preferClipboard ? ClipboardFirst() : SelectionFirst();
 
-    private static string? ClipboardFirst()
+    private static Capture ClipboardFirst()
     {
-        var fromClipboard = ReadClipboardText();
-        if (!string.IsNullOrWhiteSpace(fromClipboard))
-        {
-            LastSource = "clipboard";
-            return fromClipboard;
-        }
+        var clip = ClipboardText.Read(out var reason);
+        if (!string.IsNullOrWhiteSpace(clip)) return new Capture(clip, "clipboard", reason);
 
-        var fromSelection = ReadSelection();
-        if (!string.IsNullOrWhiteSpace(fromSelection))
-        {
-            LastSource = "uia";
-            return fromSelection;
-        }
+        var selection = ReadSelection();
+        if (!string.IsNullOrWhiteSpace(selection)) return new Capture(selection, "uia", reason);
 
-        LastSource = "none";
-        return null;
+        return new Capture(null, "none", reason);
     }
 
-    private static string? SelectionFirst()
+    private static Capture SelectionFirst()
     {
-        var fromSelection = ReadSelection();
-        if (!string.IsNullOrWhiteSpace(fromSelection))
-        {
-            LastSource = "uia";
-            return fromSelection;
-        }
+        var selection = ReadSelection();
+        if (!string.IsNullOrWhiteSpace(selection)) return new Capture(selection, "uia", "");
 
-        var fromClipboard = ReadClipboardText();
-        if (!string.IsNullOrWhiteSpace(fromClipboard))
-        {
-            LastSource = "clipboard";
-            return fromClipboard;
-        }
+        var clip = ClipboardText.Read(out var reason);
+        if (!string.IsNullOrWhiteSpace(clip)) return new Capture(clip, "clipboard", reason);
 
-        LastSource = "none";
-        return null;
-    }
-
-    // ---------- 只读剪贴板 ----------
-
-    /// <summary>上一次读剪贴板失败的原因，用于给用户看得懂的提示。</summary>
-    public static string LastClipboardReason { get; private set; } = "";
-
-    private static string? ReadClipboardText()
-    {
-        var text = ClipboardText.Read(out var reason);
-        LastClipboardReason = reason;
-        return text;
+        return new Capture(null, "none", reason);
     }
 
     // ---------- UI Automation 读选区 ----------

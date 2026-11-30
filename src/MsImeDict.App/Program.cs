@@ -118,7 +118,9 @@ public sealed class TrayHost
 
         // 等目标应用把选区落到 UI Automation 上；某些窗口会卡，超时收紧
         System.Threading.Thread.Sleep(160);
-        var text = StaRunner.Run(() => SelectionReader.Read(preferClipboard: false), 900);
+        var capture = StaRunner.Run<SelectionReader.Capture?>(
+            () => SelectionReader.Read(preferClipboard: false), 900);
+        var text = capture?.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
 
         text = text.Trim();
@@ -178,12 +180,24 @@ public sealed class TrayHost
     /// <summary>读剪贴板 -> 入库 -> 写入输入法 -> 提示。</summary>
     private void CaptureClipboard()
     {
-        var text = StaRunner.Run(() => SelectionReader.Read(), 2000);
-        Log.Write($"capture: length={text?.Length ?? -1} source={SelectionReader.LastSource}");
+        // 热键的语义是「我刚复制的内容」：剪贴板优先，几毫秒就能拿到。
+        // UIA 选区扫描要按秒算（浏览器这类大窗口实测 3.5 秒），放在前面
+        // 会直接吃光 2 秒预算——剪贴板明明有字，却报「没有取到文字」。
+        var capture = StaRunner.Run<SelectionReader.Capture?>(
+            () => SelectionReader.Read(preferClipboard: true), 2000, out var timedOut);
 
-        if (string.IsNullOrWhiteSpace(text))
+        Log.Write($"capture: length={capture?.Text?.Length ?? -1} source={capture?.Source ?? "none"}"
+            + $" clipboard=\"{capture?.ClipboardReason ?? ""}\"" + (timedOut ? " (超时)" : ""));
+
+        if (capture is null || !capture.Value.HasText)
         {
-            var reason = SelectionReader.LastClipboardReason;
+            if (timedOut)
+            {
+                Notify("取词超时", "2 秒内没读完，剪贴板里的内容没取到。再按一次热键。", ToolTipIcon.Warning);
+                return;
+            }
+
+            var reason = capture?.ClipboardReason ?? "";
             Notify("没有取到文字",
                 string.IsNullOrEmpty(reason)
                     ? "先选中文字按 Ctrl+C 复制，再按一次热键"
@@ -192,7 +206,7 @@ public sealed class TrayHost
             return;
         }
 
-        AddPhrase(text.Trim(), openDialog: false, source: "clipboard");
+        AddPhrase(capture.Value.Text!.Trim(), openDialog: false, source: "clipboard");
     }
 
     // ---------- 加词 ----------

@@ -10,7 +10,9 @@ namespace MsImeDict.App;
 /// </summary>
 public static class StaRunner
 {
-    public static T? Run<T>(Func<T?> func, int timeoutMs = 4000)
+    public static T? Run<T>(Func<T?> func, int timeoutMs = 4000) => Run(func, timeoutMs, out _);
+
+    public static T? Run<T>(Func<T?> func, int timeoutMs, out bool timedOut)
     {
         T? result = default;
         Exception? error = null;
@@ -27,8 +29,8 @@ public static class StaRunner
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
 
-        if (!thread.Join(timeoutMs))
-            Log.Write("capture: STA thread timeout");
+        timedOut = !thread.Join(timeoutMs);
+        if (timedOut) Log.Write($"capture: STA thread timeout ({timeoutMs} ms 没返回)");
 
         if (error is not null) Log.Write("capture: STA exception " + error.Message);
         return result;
