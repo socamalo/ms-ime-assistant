@@ -45,6 +45,7 @@ public static class Program
                 "rollback" => Rollback(rest),
                 "clean" => Clean(),
                 "sync" => Sync(),
+                "pack" => Pack(rest),
                 _ => Unknown(cmd)
             };
         }
@@ -402,6 +403,110 @@ public static class Program
         Console.WriteLine("没有可删除的自定义短语文件");
         return 0;
     }
+
+    // ---------- 词库包 ----------
+
+    private static int Pack(string[] args)
+    {
+        var sub = args.Length > 0 ? args[0] : "list";
+        var rest = args.Skip(1).ToArray();
+
+        using var store = new PhraseStore();
+
+        switch (sub)
+        {
+            case "list":
+            {
+                var packs = store.ListPacks();
+                if (packs.Count == 0)
+                {
+                    Console.WriteLine("还没有导入任何词库包。用 `msimdict pack import <文件.scel>` 导入。");
+                    return 0;
+                }
+                Console.WriteLine($"{"ID",-16} {"名称",-28} {"词数",6} {"条数",7} {"优先级",4} 状态");
+                foreach (var p in packs)
+                    Console.WriteLine($"{p.Id,-16} {Trim(p.Name, 28),-28} {p.Words,6} {p.Records,7} {p.Priority,4} " +
+                        (p.Enabled ? "启用" : "停用"));
+                return 0;
+            }
+
+            case "import":
+            {
+                if (rest.Length == 0) { Console.Error.WriteLine("用法：pack import <文件.scel> [--max N] [--full-only] [--allow-single] [--id ID] [--name 名称]"); return 1; }
+                var path = rest[0];
+                if (!File.Exists(path)) { Console.Error.WriteLine("文件不存在: " + path); return 1; }
+
+                var opt = new ScelImportOptions
+                {
+                    MaxWords = ArgInt(rest, "--max") ?? 10000,
+                    FullOnly = Has(rest, "--full-only"),
+                    SkipSingleChar = !Has(rest, "--allow-single"),
+                    Id = Arg(rest, "--id"),
+                    Name = Arg(rest, "--name")
+                };
+
+                var result = store.ImportScel(path, opt);
+                var pack = result.Pack!;
+                Console.WriteLine($"已导入「{pack.Name}」({pack.Id})：{pack.Words} 词 / {pack.Records} 条");
+                if (result.Skipped > 0)
+                    Console.WriteLine("  跳过：" + string.Join("，", result.SkippedBy.Select(kv => $"{kv.Key} {kv.Value}")));
+                foreach (var note in result.Notes) Console.WriteLine("  提示：" + note);
+
+                var deploy = new ImeDeployer().Deploy(store.Project());
+                Console.WriteLine(deploy.Ok
+                    ? $"  已写入输入法 {deploy.EntryCount} 条，约 25 秒后生效"
+                    : "  写入失败：" + deploy.Message);
+                return deploy.Ok ? 0 : 1;
+            }
+
+            case "remove":
+            {
+                if (rest.Length == 0) { Console.Error.WriteLine("用法：pack remove <id>"); return 1; }
+                if (!store.RemovePack(rest[0])) { Console.Error.WriteLine("找不到词库包 " + rest[0]); return 1; }
+                var deploy = new ImeDeployer().Deploy(store.Project());
+                Console.WriteLine(deploy.Ok
+                    ? $"已删除，输入法现在 {deploy.EntryCount} 条，约 25 秒后生效"
+                    : "写入失败：" + deploy.Message);
+                return deploy.Ok ? 0 : 1;
+            }
+
+            case "enable":
+            case "disable":
+            {
+                if (rest.Length == 0) { Console.Error.WriteLine($"用法：pack {sub} <id>"); return 1; }
+                if (!store.SetPackEnabled(rest[0], sub == "enable")) { Console.Error.WriteLine("找不到词库包 " + rest[0]); return 1; }
+                var deploy = new ImeDeployer().Deploy(store.Project());
+                Console.WriteLine(deploy.Ok ? $"已{sub}，输入法现在 {deploy.EntryCount} 条" : "写入失败：" + deploy.Message);
+                return deploy.Ok ? 0 : 1;
+            }
+
+            case "priority":
+            {
+                if (rest.Length < 2) { Console.Error.WriteLine("用法：pack priority <id> <数字>"); return 1; }
+                if (!int.TryParse(rest[1], out var pr)) { Console.Error.WriteLine("优先级必须是数字"); return 1; }
+                if (!store.SetPackPriority(rest[0], pr)) { Console.Error.WriteLine("找不到词库包 " + rest[0]); return 1; }
+                Console.WriteLine("已更新优先级");
+                return 0;
+            }
+
+            default:
+                Console.Error.WriteLine("用法：pack list | import <scel> | remove <id> | enable <id> | disable <id> | priority <id> <n>");
+                return 1;
+        }
+    }
+
+    private static bool Has(string[] args, string flag) => args.Contains(flag, StringComparer.OrdinalIgnoreCase);
+
+    private static string? Arg(string[] args, string flag)
+    {
+        var i = Array.FindIndex(args, a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+
+    private static int? ArgInt(string[] args, string flag)
+        => int.TryParse(Arg(args, flag), out var v) ? v : null;
+
+    private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
 
     private static int Sync()
     {

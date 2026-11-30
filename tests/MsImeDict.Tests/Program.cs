@@ -40,6 +40,8 @@ public static class Program
             Run("迁移幂等：连开两次不丢数据", MigrationIdempotent);
             Run("变更重放：rev 大者生效", ReplayWins);
             Run("跨设备同名词合并：只留更新时间新的", MergeSameWord);
+            Run("搜狗词库导入：过滤与投影", ScelImport);
+            Run("词库包停用与删除", PackToggleRemove);
 
             Console.WriteLine();
             Console.WriteLine($"通过 {_passed} 项，失败 {Failures.Count} 项");
@@ -464,6 +466,109 @@ INSERT INTO phrases VALUES('a5','汉字输入','hanzishuru',2,1,'manual',104,104
         });
         Assert(store.List().Count == 1, "旧变更把同名词又加回来了");
         Assert(store.List()[0].Id == "devB", "旧变更把新的那条挤掉了");
+    }
+
+    // ---------- 词库包 ----------
+
+    /// <summary>导入：单字词跳过、同码冲突跳过、投影同时出全拼与简拼。</summary>
+    private static void ScelImport()
+    {
+        var path = Path.Combine(_tempHome, "selftest.scel");
+        File.WriteAllBytes(path, BuildScel("测试词库",
+            ("通感", "tong gan"),
+            ("波束赋形", "bo shu fu xing"),
+            ("剑", "jian"),
+            ("败战", "bai zhan"),
+            ("百战", "bai zhan")));
+
+        using var store = new PhraseStore();
+        var result = store.ImportScel(path);
+
+        Assert(result.Imported == 3, "应导入 3 个词（单字 + 同码各跳一个），实际 " + result.Imported);
+        Assert(result.SkippedBy.GetValueOrDefault("单字词") == 1, "单字词应被跳过");
+        Assert(result.SkippedBy.GetValueOrDefault("同码冲突") == 1, "同码词应被跳过");
+
+        var project = store.Project();
+        Assert(project.Any(e => e.Code == "tonggan" && e.Word == "通感"), "投影里没有通感");
+        Assert(project.Any(e => e.Code == "tg" && e.Word == "通感"), "投影里没有简拼 tg");
+        Assert(!project.Any(e => e.Word == "剑"), "单字词不该进投影");
+
+        Assert(store.ListPacks().Count == 1, "词库包没有落库");
+    }
+
+    /// <summary>停用后词消失、启用后回来、删除后彻底消失。</summary>
+    private static void PackToggleRemove()
+    {
+        var path = Path.Combine(_tempHome, "toggle.scel");
+        File.WriteAllBytes(path, BuildScel("开关测试", ("惯性导航", "guan xing dao hang")));
+
+        using var store = new PhraseStore();
+        var result = store.ImportScel(path);
+        var id = result.Pack!.Id;
+
+        Assert(store.Project().Any(e => e.Word == "惯性导航"), "导入后投影里没有这个词");
+
+        store.SetPackEnabled(id, false);
+        Assert(!store.Project().Any(e => e.Word == "惯性导航"), "停用后词还在投影里");
+
+        store.SetPackEnabled(id, true);
+        Assert(store.Project().Any(e => e.Word == "惯性导航"), "启用后词没回来");
+
+        store.RemovePack(id);
+        Assert(!store.Project().Any(e => e.Word == "惯性导航"), "删除后词还在投影里");
+        Assert(store.ListPacks().All(p => p.Id != id), "包记录没删掉");
+    }
+
+    /// <summary>造一个最小可用的 .scel（DCS 签名），用来测解析与导入。</summary>
+    private static byte[] BuildScel(string name, params (string Word, string Pinyin)[] items)
+    {
+        var syllables = items
+            .SelectMany(i => i.Pinyin.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(s => s, StringComparer.Ordinal)
+            .ToList();
+        var index = syllables.Select((s, i) => (s, i)).ToDictionary(x => x.s, x => (ushort)x.i);
+
+        var body = new MemoryStream();
+        using (var bw = new BinaryWriter(body, Encoding.UTF8, leaveOpen: true))
+        {
+            foreach (var item in items)
+            {
+                var parts = item.Pinyin.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                bw.Write((ushort)1);
+                bw.Write((ushort)(parts.Length * 2));
+                foreach (var p in parts) bw.Write(index[p]);
+                var word = Encoding.Unicode.GetBytes(item.Word);
+                bw.Write((ushort)word.Length);
+                bw.Write(word);
+                bw.Write((ushort)10);
+                bw.Write((ushort)1);
+                bw.Write(new byte[8]);
+            }
+        }
+
+        var table = new MemoryStream();
+        using (var tw = new BinaryWriter(table, Encoding.UTF8, leaveOpen: true))
+        {
+            tw.Write((uint)syllables.Count);
+            for (var i = 0; i < syllables.Count; i++)
+            {
+                var bytes = Encoding.Unicode.GetBytes(syllables[i]);
+                tw.Write((ushort)i);
+                tw.Write((ushort)bytes.Length);
+                tw.Write(bytes);
+            }
+        }
+
+        var head = new byte[0x2628];
+        new byte[] { 0x40, 0x15, 0x00, 0x00, 0x44, 0x43, 0x53, 0x01 }.CopyTo(head, 0);
+        BitConverter.GetBytes((uint)items.Length).CopyTo(head, 0x120);
+        BitConverter.GetBytes((uint)items.Length).CopyTo(head, 0x124);
+        var nameBytes = Encoding.Unicode.GetBytes(name);
+        Array.Copy(nameBytes, 0, head, 0x130, Math.Min(nameBytes.Length, 0x338 - 0x130));
+        table.ToArray().CopyTo(head, 0x1540);
+
+        return head.Concat(body.ToArray()).ToArray();
     }
 
     // ---------- 工具 ----------

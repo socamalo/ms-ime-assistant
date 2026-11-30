@@ -35,6 +35,12 @@ public static class Paths
     public static string ChangeDir => Path.Combine(AppDataDir, "changes");
 
     public static string BackupDir => Path.Combine(AppDataDir, "backups");
+
+    /// <summary>词库台账：当前装了哪些包（可读镜像，真相在 sqlite）。</summary>
+    public static string PacksFile => Path.Combine(AppDataDir, "packs.json");
+
+    /// <summary>词库操作流水：只追加。</summary>
+    public static string PacksLog => Path.Combine(AppDataDir, "packs.log");
     public static string SettingsFile => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MsImeDict", "settings.json");
 
