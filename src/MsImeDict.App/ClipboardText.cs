@@ -89,7 +89,20 @@ public static class ClipboardText
                     return null;
                 }
 
-                var text = Marshal.PtrToStringUni(ptr, (int)(size / 2))?.TrimEnd('\0');
+                // 按字符串自己的 NUL 结尾截断，绝对不能用 GlobalSize/2 当长度：
+                // GlobalSize 是分配块大小，可能比字符串长（按分配粒度对齐），
+                // 那样会把块尾的旧内存当成正文读进来（实测末尾多出 "eklmOPf…" 这类垃圾）。
+                var maxChars = (int)(size / 2);
+                var len = 0;
+                while (len < maxChars && Marshal.ReadInt16(ptr, len * 2) != 0) len++;
+
+                if (len == 0)
+                {
+                    reason = "剪贴板里的文字是空的";
+                    return null;
+                }
+
+                var text = Marshal.PtrToStringUni(ptr, len);
                 if (string.IsNullOrWhiteSpace(text))
                 {
                     reason = "剪贴板里的文字是空的";

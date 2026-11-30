@@ -4,7 +4,7 @@
 
 选中文字 → 一键入词 → 立刻能打出来；词库存在你自己的私有 Git 仓库里，示例词一句话拉回来。
 
-当前版本 **v0.2.6**　·　更新记录见 [CHANGELOG.md](CHANGELOG.md)
+当前版本 **v0.2.7**　·　更新记录见 [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -68,8 +68,12 @@
 
 ```powershell
 # 需要 .NET 8 SDK
-pwsh -File build.ps1 -Test      # 构建四个项目并跑 9 项自检
+pwsh -File build.ps1 -Test      # 构建四个项目并跑 18 项自检
 tools\msimdict-app.cmd          # 启动托盘程序
+
+# 动了取词 / 剪贴板相关代码，跑这个 22 项矩阵
+# （它会写剪贴板，结束后把测试前的文本写回）
+dotnet run --project tools\clipboard-selftest -c Release
 ```
 
 ---

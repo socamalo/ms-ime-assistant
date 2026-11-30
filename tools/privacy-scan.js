@@ -29,7 +29,11 @@ const PUBLIC_FILES = [
   'src/MsImeDict.App/Program.cs',
   'src/MsImeDict.App/PhraseManagerForm.cs',
   'src/MsImeDict.App/AddPhraseForm.cs',
+  'src/MsImeDict.App/ClipboardText.cs',
+  'src/MsImeDict.App/SelectionReader.cs',
   'tests/MsImeDict.Tests/Program.cs',
+  'tools/clipboard-selftest/Program.cs',
+  'tools/clipboard-selftest/README.md',
 ];
 
 // 身份信息，任何情况都不允许出现
