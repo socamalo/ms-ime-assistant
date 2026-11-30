@@ -91,6 +91,9 @@ CREATE INDEX IF NOT EXISTS idx_pack_phrases_pack ON pack_phrases(pack_id);
 CREATE INDEX IF NOT EXISTS idx_pack_phrases_key ON pack_phrases(text_key);
 ";
         cmd.ExecuteNonQuery();
+
+        // 首次打开就留一份台账，哪怕还没导入任何词库
+        if (!File.Exists(Paths.PacksFile)) WriteLedger();
     }
 
     public List<PackInfo> ListPacks()
@@ -134,10 +137,10 @@ CREATE INDEX IF NOT EXISTS idx_pack_phrases_key ON pack_phrases(text_key);
             ? (string.IsNullOrWhiteSpace(dict.Name) ? Path.GetFileNameWithoutExtension(path) : dict.Name)
             : opt.Name!;
 
-        var id = string.IsNullOrWhiteSpace(opt.Id) ? MakePackId(name) : opt.Id!;
-        while (FindPack(id) is not null) id += "-2";
-
         var sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+
+        var id = string.IsNullOrWhiteSpace(opt.Id) ? MakePackId(name, sha) : opt.Id!;
+        while (FindPack(id) is not null) id += "-2";
 
         // 按权重从小到大（越小越常用）取前 N 个
         var picked = dict.Entries
@@ -357,7 +360,7 @@ CREATE INDEX IF NOT EXISTS idx_pack_phrases_key ON pack_phrases(text_key);
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private static string MakePackId(string name)
+    private static string MakePackId(string name, string sha)
     {
         var sb = new StringBuilder();
         foreach (var ch in name.ToLowerInvariant())
@@ -366,7 +369,8 @@ CREATE INDEX IF NOT EXISTS idx_pack_phrases_key ON pack_phrases(text_key);
             else if (ch == '-' || ch == '_' || ch == ' ' || ch == '　') sb.Append('-');
         }
         var id = sb.ToString().Trim('-');
-        if (id.Length == 0) id = "pack";
+        // 中文名会被全部过滤掉，退回内容哈希，保证 id 唯一且稳定
+        if (id.Length == 0) id = "pack-" + sha[..8];
         return id.Length > 32 ? id[..32] : id;
     }
 

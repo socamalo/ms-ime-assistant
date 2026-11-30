@@ -410,6 +410,7 @@ public static class Program
     {
         var sub = args.Length > 0 ? args[0] : "list";
         var rest = args.Skip(1).ToArray();
+        var noDeploy = Has(rest, "--no-deploy");
 
         using var store = new PhraseStore();
 
@@ -452,6 +453,7 @@ public static class Program
                     Console.WriteLine("  跳过：" + string.Join("，", result.SkippedBy.Select(kv => $"{kv.Key} {kv.Value}")));
                 foreach (var note in result.Notes) Console.WriteLine("  提示：" + note);
 
+                if (noDeploy) return 0;
                 var deploy = new ImeDeployer().Deploy(store.Project());
                 Console.WriteLine(deploy.Ok
                     ? $"  已写入输入法 {deploy.EntryCount} 条，约 25 秒后生效"
@@ -463,6 +465,7 @@ public static class Program
             {
                 if (rest.Length == 0) { Console.Error.WriteLine("用法：pack remove <id>"); return 1; }
                 if (!store.RemovePack(rest[0])) { Console.Error.WriteLine("找不到词库包 " + rest[0]); return 1; }
+                if (noDeploy) { Console.WriteLine("已删除（未写入输入法）"); return 0; }
                 var deploy = new ImeDeployer().Deploy(store.Project());
                 Console.WriteLine(deploy.Ok
                     ? $"已删除，输入法现在 {deploy.EntryCount} 条，约 25 秒后生效"
@@ -475,6 +478,7 @@ public static class Program
             {
                 if (rest.Length == 0) { Console.Error.WriteLine($"用法：pack {sub} <id>"); return 1; }
                 if (!store.SetPackEnabled(rest[0], sub == "enable")) { Console.Error.WriteLine("找不到词库包 " + rest[0]); return 1; }
+                if (noDeploy) { Console.WriteLine("已" + sub + "（未写入输入法）"); return 0; }
                 var deploy = new ImeDeployer().Deploy(store.Project());
                 Console.WriteLine(deploy.Ok ? $"已{sub}，输入法现在 {deploy.EntryCount} 条" : "写入失败：" + deploy.Message);
                 return deploy.Ok ? 0 : 1;
