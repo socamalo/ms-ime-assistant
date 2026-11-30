@@ -29,7 +29,7 @@ public sealed class DeployResult
 /// </summary>
 public sealed class ImeDeployer
 {
-    public int MaxEntries { get; init; } = 2000;
+    public int MaxEntries { get; init; } = 20000;
 
     public string LexPath { get; init; } = Paths.LexFile;
 
@@ -130,6 +130,9 @@ public sealed class ImeDeployer
             return result;
         }
 
+        // 首次运行：把原始文件留一份永不被覆盖的底稿（v1 以及同目录的其它 .lex）
+        EnsureOriginalBackups();
+
         // 备份原文件
         string? backup = null;
         if (File.Exists(LexPath))
@@ -170,6 +173,28 @@ public sealed class ImeDeployer
         result.BackupPath = backup;
         result.Message = $"已写入 {entries.Count} 条（母库 {result.KeptCount} 条 + 原有 {entries.Count - result.KeptCount} 条）";
         return result;
+    }
+
+    /// <summary>
+    /// 第一次动输入法文件之前，把目录里现有的 .lex 各留一份底稿：
+    /// backups/original-&lt;文件名&gt;。已存在就跳过，永不覆盖。
+    /// 之后每次部署另有带时间戳的 .bak。
+    /// </summary>
+    private static void EnsureOriginalBackups()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(Paths.LexFile);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+
+            Directory.CreateDirectory(Paths.BackupDir);
+            foreach (var file in Directory.GetFiles(dir, "ChsPinyinEUDP*.lex"))
+            {
+                var dest = Path.Combine(Paths.BackupDir, "original-" + Path.GetFileName(file));
+                if (!File.Exists(dest)) File.Copy(file, dest, overwrite: false);
+            }
+        }
+        catch { /* 底稿失败不影响本次部署，本次部署自己还有时间戳备份 */ }
     }
 
     /// <summary>从备份恢复。</summary>

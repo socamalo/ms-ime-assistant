@@ -44,7 +44,7 @@ public sealed class ChangeRecord
 /// 词条母库。sqlite 存运行时状态（从不进 git），
 /// 同时写入追加式 JSONL 日志，用于推送到私有仓库实现跨设备同步。
 /// </summary>
-public sealed class PhraseStore : IDisposable
+public sealed partial class PhraseStore : IDisposable
 {
     private readonly SqliteConnection _conn;
 
@@ -85,6 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_phrases_code ON phrases(code);
 
         MigrateTextKey();
         MigrateAbbr();
+        InitPackSchema();
     }
 
     /// <summary>
@@ -541,28 +542,52 @@ ON CONFLICT(id) DO UPDATE SET
     /// 打全拼命中的一条、打首字母命中的一条。
     /// 输入法只认字面完全相同的编码，不会自己把 tiananmen 映射到 tam，所以两条都得写。
     /// </summary>
-    public List<PhraseEntry> Project(int maxEntries = 2000)
+    public List<PhraseEntry> Project(int maxEntries = 20000)
     {
         var outp = new List<PhraseEntry>();
+        var usedText = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedCode = new HashSet<string>(StringComparer.Ordinal);
+
+        // 一个词只投影一次；一个编码只挂一条。
+        // 顺序即优先级：自定义词库（母库）在前，导入的包按 priority 排。
+        void Add(string text, string code, string abbr, int rank)
+        {
+            if (outp.Count >= maxEntries) return;
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrEmpty(code)) return;
+            if (code.Length > Mschxudp.MaxCodeLength || text.Length > Mschxudp.MaxWordLength) return;
+
+            var key = NormalizeText(text);
+            if (!usedText.Add(key)) return;
+            if (!usedCode.Add(code)) return;
+
+            outp.Add(new PhraseEntry(code, text, rank));
+
+            if (abbr.Length > 0
+                && abbr.Length <= Mschxudp.MaxCodeLength
+                && !string.Equals(abbr, code, StringComparison.Ordinal)
+                && usedCode.Add(abbr))
+            {
+                outp.Add(new PhraseEntry(abbr, text, rank, isAbbr: true));
+            }
+        }
+
         foreach (var p in List())
         {
             if (!p.Enabled) continue;
-            if (p.Code.Length > Mschxudp.MaxCodeLength) continue;
-            if (p.Text.Length > Mschxudp.MaxWordLength) continue;
-            if (p.Code.Length == 0) continue;
-
-            outp.Add(new PhraseEntry(p.Code, p.Text, p.Rank));
+            Add(p.Text, p.Code, p.Abbr, p.Rank);
             if (outp.Count >= maxEntries) break;
+        }
 
-            var abbr = p.Abbr;
-            if (abbr.Length > 0
-                && abbr.Length <= Mschxudp.MaxCodeLength
-                && !string.Equals(abbr, p.Code, StringComparison.Ordinal))
+        foreach (var pack in ListPacks().Where(x => x.Enabled).OrderBy(x => x.Priority).ThenBy(x => x.Id))
+        {
+            foreach (var e in PackPhrases(pack.Id).OrderBy(x => x.Weight))
             {
-                outp.Add(new PhraseEntry(abbr, p.Text, p.Rank, isAbbr: true));
+                Add(e.Text, e.Code, e.Abbr, 1);
                 if (outp.Count >= maxEntries) break;
             }
+            if (outp.Count >= maxEntries) break;
         }
+
         return outp;
     }
 
