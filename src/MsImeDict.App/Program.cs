@@ -24,8 +24,10 @@ public static class Program
 /// <summary>
 /// 托盘程序。
 ///
-/// 取词只读系统剪贴板，不查询任何应用（不用 UIA、不发按键、不改系统设置），
-/// 所以对 Electron、自绘界面、终端、浏览器一视同仁。
+/// 取词有两条只读路径，划词优先：
+///   1 划词浮条：UIA 读选区（只读），选中文字后点「加入词典」
+///   2 热键：只读剪贴板里已有的文字（用户先 Ctrl+C 复制）
+/// 两条都不发按键、不写剪贴板、不改系统设置。
 /// </summary>
 public sealed class TrayHost
 {
@@ -324,7 +326,12 @@ public sealed class TrayHost
     private void ShowAbout()
     {
         var version = AppInfo.Version;
-        var wordCount = _store?.List().Count ?? 0;
+        // 之前这里是 _store?.List()：本次会话没碰过母库时 _store 还是 null，
+        // 关于框就永远显示 0 个词。这里按需初始化一次。
+        _store ??= new PhraseStore();
+        var wordCount = _store.List().Count;
+        var packs = _store.ListPacks();
+        var packRecords = packs.Sum(p => p.Records);
         var text = string.Join(Environment.NewLine, new[]
         {
             "微软输入法助手",
@@ -333,9 +340,12 @@ public sealed class TrayHost
             "作者：Daniel Ding",
             "联系方式：flaming.ding@gmail.com",
             "",
-            "取词方式：只读系统剪贴板（先 Ctrl+C 复制，再按热键）",
+            "取词方式：",
+            "  1. 划词：选中文字，点浮条「加入词典」",
+            "  2. 剪贴板：先 Ctrl+C 复制，再按热键（只读，不写入）",
             "词条数据仓库：socamalo/ms-ime-dict-data（私有）",
-            $"本地词库：{Paths.DatabaseFile}（{wordCount} 个词）",
+            $"本地词库：{Paths.DatabaseFile}（自定义 {wordCount} 个词）",
+            $"词库包：{packs.Count} 个，共 {packRecords} 条",
             $"输入法文件：{Paths.LexFile}"
         });
         MessageBox.Show(text, "关于 微软输入法助手", MessageBoxButtons.OK, MessageBoxIcon.Information);
