@@ -81,6 +81,34 @@ say '```'
 find "$HOME/Library/Preferences" -maxdepth 1 \( -iname '*inputmethod*' -o -iname '*ChineseEngine*' -o -iname '*HIToolbox*' \) 2>/dev/null | sed "s|$HOME|~|"
 say '```'
 
+# ---------------------------------------------------------------- Rime
+h2 "Rime（鼠须管）"
+RIME="$HOME/Library/Rime"
+if [ -d "$RIME" ]; then
+  say "用户目录：~/Library/Rime  （存在）"
+  say ""
+  say "| 文件 | 大小 | 修改时间 |"
+  say "|---|---|---|"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    printf '| %s | %s | %s |\n' "$(basename "$f")" "$(size_of "$f")" "$(mtime_of "$f")"
+  done < <(find "$RIME" -maxdepth 1 -type f 2>/dev/null | sort)
+  say ""
+  say "### 用户词典（*.userdb）"
+  say '```'
+  find "$RIME" -maxdepth 2 -name '*.userdb' -type d 2>/dev/null | sed "s|$HOME|~|"
+  say '```'
+  if [ -f "$RIME/installation.yaml" ]; then
+    say ""
+    say "### installation.yaml"
+    say '```'
+    cat "$RIME/installation.yaml"
+    say '```'
+  fi
+else
+  say "未安装鼠须管（~/Library/Rime 不存在）。"
+fi
+
 # ---------------------------------------------------------------- 文本替换
 h2 "文本替换（Text Replacement）"
 say "macOS 系统级「文本替换」，所有 App 共享。两条命令各导一次，便于对照。"
