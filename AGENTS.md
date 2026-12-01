@@ -152,6 +152,8 @@ NUL 结尾截断。这条有专门的回归用例，见 `tools/clipboard-selftes
 
 ### 4.9 词库包与输入法文件的实测结论（2026-11-30）
 
+实验台在仓库的 `lab/` 目录（本地，不进 git，含第三方词库样本）；方法与换 macOS 时的重做清单见 `docs/experiment-method.md`。
+
 - **只有一个 lex 文件**：`ChsPinyinEUDPv2.lex` 完全不被读取，加了唯一标记词等 10 分钟也没反应。
   所有词库必须合并成一份 `ChsPinyinEUDPv1.lex` 全量投影。
 - **编码按字面匹配**：全拼、首字母、任意字母串都能命中，不需要撇号。
@@ -226,8 +228,9 @@ src/MsImeDict.Core     格式编解码、母库、部署、同步（无 UI 依�
 src/MsImeDict.Cli      13+ 命令行命令
 src/MsImeDict.App      WinForms 托盘、划词浮条、热键、设置
 tests/MsImeDict.Tests  零依赖自检（18 项）
-docs/                  格式、同步协议、设计
+docs/                  格式、同步协议、设计、实验方法
 tools/                 msimdict.cmd / msimdict-app.cmd 等入口
+lab/                   实验台（本地，不进 git）：词库解析探针、lex 读写、自动打字探针、词库样本
 ```
 
 ### 5.2 常用命令

@@ -1,6 +1,9 @@
 dist/
 # local data, never commit
 .local/
+
+# 实验区：第三方词库样本与逆向产物只留本机
+lab/
 *.db
 *.db-shm
 *.db-wal
